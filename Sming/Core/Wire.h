@@ -26,6 +26,10 @@
 #include <Stream.h>
 #include <twi_arch.h>
 
+#if defined(ARCH_ESP32) && defined(WIRE_USE_HARDWARE) && WIRE_USE_HARDWARE
+#include <driver/i2c_master.h>
+#endif
+
 class TwoWire : public Stream
 {
 public:
@@ -142,6 +146,7 @@ private:
 	uint8_t twi_scl{DEFAULT_SCL_PIN};
 	uint8_t twi_dcount{18};
 	unsigned twi_clockStretchLimit{0};
+	bool started{false};
 
 	uint8_t rxBuffer[BUFFER_LENGTH]{};
 	uint8_t rxBufferIndex{0};
@@ -156,6 +161,16 @@ private:
 	UserRequest userRequestCallback{nullptr};
 	UserReceive userReceiveCallback{nullptr};
 
+	// Architecture-specific driver hooks
+	bool twi_begin();
+	void twi_end();
+	void twi_setClock(uint32_t freq);
+	void twi_setClockStretchLimit(uint32_t limit);
+	Status twi_status();
+	Error twi_writeTo(uint8_t address, const uint8_t* buf, size_t len, bool sendStop);
+	Error twi_readFrom(uint8_t address, uint8_t* buf, size_t len, bool sendStop);
+
+	// Bit-banged software implementation helpers
 	void twi_delay(uint8_t v);
 	bool twi_write_start();
 	bool twi_write_stop();
@@ -163,8 +178,24 @@ private:
 	bool twi_read_bit();
 	bool twi_write_byte(uint8_t byte);
 	uint8_t twi_read_byte(bool nack);
-	Error twi_writeTo(uint8_t address, const uint8_t* buf, size_t len, bool sendStop);
-	Error twi_readFrom(uint8_t address, uint8_t* buf, size_t len, bool sendStop);
+
+#if defined(ARCH_ESP32) && defined(WIRE_USE_HARDWARE) && WIRE_USE_HARDWARE
+	i2c_master_bus_handle_t busHandle{nullptr};
+	i2c_master_dev_handle_t devHandle{nullptr};
+	uint8_t deviceAddress{0xff};
+	uint32_t deviceSpeed{0};
+	uint32_t clockFrequency{100000};
+	uint32_t timeoutMs{100};
+
+	uint8_t pendingAddress{0};
+	uint8_t pendingBuffer[BUFFER_LENGTH]{};
+	uint8_t pendingLength{0};
+	bool pendingActive{false};
+
+	bool hwSetDevice(uint8_t address);
+	Error hwFlushPending();
+	void hwResetBus();
+#endif
 };
 
 #if !defined(NO_GLOBAL_INSTANCES) && !defined(NO_GLOBAL_TWOWIRE)
