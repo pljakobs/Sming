@@ -29,11 +29,18 @@ TwoWire::Error mapI2cError(esp_err_t err)
 		return TwoWire::I2C_ERR_SUCCESS;
 	case ESP_ERR_TIMEOUT:
 		return TwoWire::I2C_ERR_LINE_BUSY;
-	case ESP_ERR_INVALID_STATE:
 	case ESP_ERR_NOT_FOUND:
-		// The IDF driver reports a NACK as ESP_ERR_INVALID_STATE
+		// Device not present / address not acknowledged.
+		return TwoWire::I2C_ERR_ADDR_NACK;
+	case ESP_ERR_INVALID_STATE:
+		// On IDF 5.2+ the i2c_master driver reports NACK as ESP_ERR_INVALID_STATE.
+		// The same code can also indicate a driver/bus state issue, but the
+		// TwoWire API has no distinct error code; log the real error for diagnosis.
+		debug_w("[TWI] I2C error %s, reporting as NACK", esp_err_to_name(err));
 		return TwoWire::I2C_ERR_ADDR_NACK;
 	default:
+		// Keep the real driver error visible; pick the closest available code.
+		debug_w("[TWI] I2C error %s, reporting as data NACK", esp_err_to_name(err));
 		return TwoWire::I2C_ERR_DATA_NACK;
 	}
 }
@@ -327,7 +334,7 @@ TwoWire::Error TwoWire::twi_readFrom(uint8_t address, uint8_t* buf, size_t len, 
 	// The hardware driver always terminates with a STOP condition.
 	// `sendStop == false` cannot be honoured for a receive operation.
 	if(!sendStop) {
-		debug_d("[TWI] Hardware I2C always sends a STOP after a read");
+		debug_w("[TWI] Hardware I2C always sends a STOP after a read; sendStop=false is not supported");
 	}
 
 	if(err != ESP_OK) {
