@@ -7,9 +7,35 @@
 
 #pragma once
 
+#include <esp_idf_version.h>
 #include <hal/gpio_types.h>
 #define gpio_drive_cap_t uint32_t
 #include <hal/gpio_ll.h>
+
+/*
+ * Use the ESP-IDF hardware I2C master driver when available.
+ *
+ * The software (bit-banged) implementation remains available by defining
+ * ESP32_I2C_USE_HARDWARE=0 as a global flag, either in an application
+ * component.mk:
+ *
+ *     GLOBAL_CFLAGS += -DESP32_I2C_USE_HARDWARE=0
+ *
+ * or on the command line:
+ *
+ *     make GLOBAL_CFLAGS=-DESP32_I2C_USE_HARDWARE=0
+ */
+#ifndef ESP32_I2C_USE_HARDWARE
+#define ESP32_I2C_USE_HARDWARE 1
+#endif
+
+// The bus-device model API was introduced in IDF v5.2
+#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 2, 0)
+#undef ESP32_I2C_USE_HARDWARE
+#define ESP32_I2C_USE_HARDWARE 0
+#endif
+
+#define WIRE_USE_HARDWARE ESP32_I2C_USE_HARDWARE
 
 //Enable SDA (becomes output and since GPO is 0 for the pin, it will pull the line low)
 #define SDA_LOW() gpio_ll_output_enable(&GPIO, gpio_num_t(twi_sda))

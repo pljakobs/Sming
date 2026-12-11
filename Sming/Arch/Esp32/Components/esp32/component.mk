@@ -232,6 +232,13 @@ endif
 endif
 
 	 
+# IDF v5.2 moved the new I2C master driver headers into a sub-component
+ifneq (,$(wildcard $(SDK_COMPONENTS_PATH)/driver/i2c/include))
+SDK_INCDIRS += driver/i2c/include
+else ifneq (,$(wildcard $(SDK_COMPONENTS_PATH)/esp_driver_i2c/include))
+SDK_INCDIRS += esp_driver_i2c/include
+endif
+
 COMPONENT_INCDIRS += \
 	$(dir $(SDKCONFIG_H)) \
 	$(addprefix $(SDK_COMPONENTS_PATH)/,$(SDK_INCDIRS))

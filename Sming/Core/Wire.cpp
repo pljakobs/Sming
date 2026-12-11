@@ -52,13 +52,20 @@ void TwoWire::pins(uint8_t sda, uint8_t scl)
 
 	twi_sda = sda;
 	twi_scl = scl;
+
+	if(started) {
+		// Pins can only be changed by re-initialising the bus
+		twi_end();
+		started = twi_begin();
+	}
 }
 
 void TwoWire::begin()
 {
 	debug_d("[TWI] begin(%u, %u)", twi_sda, twi_scl);
-	pinMode(twi_sda, INPUT_PULLUP);
-	pinMode(twi_scl, INPUT_PULLUP);
+	if(twi_begin()) {
+		started = true;
+	}
 	setClock(100000);
 	setClockStretchLimit(230); // default value is 230 uS
 
@@ -68,74 +75,23 @@ void TwoWire::begin()
 void TwoWire::end()
 {
 	debug_d("[TWI] end(%u, %u)", twi_sda, twi_scl);
-	pinMode(twi_sda, INPUT);
-	pinMode(twi_scl, INPUT);
+	twi_end();
+	started = false;
 }
 
 TwoWire::Status TwoWire::status()
 {
-	if(SCL_READ() == 0) {
-		// SCL held low by another device, no procedure available to recover
-		return I2C_SCL_HELD_LOW;
-	}
-
-	int clockCount = 20;
-
-	// if SDA low, read the bits slaves have to sent to a max
-	while(SDA_READ() == 0 && clockCount-- > 0) {
-		twi_read_bit();
-		if(SCL_READ() == 0) {
-			// SCL held low beyond slave clock stretch time
-			return I2C_SCL_HELD_LOW_AFTER_READ;
-		}
-	}
-
-	if(SDA_READ() == 0) {
-		// SDA line held low by slave/another_master after n bits
-		return I2C_SDA_HELD_LOW;
-	}
-
-	if(!twi_write_start()) {
-		// Line busy. SDA again held low by another device. 2nd master?
-		return I2C_SDA_HELD_LOW_AFTER_INIT;
-	}
-
-	return I2C_OK;
+	return twi_status();
 }
 
 void TwoWire::setClock(uint32_t freq)
 {
-	auto sys = System.getCpuFrequency();
-	if(sys == eCF_80MHz) {
-		if(freq <= 100000) {
-			twi_dcount = 16; //about 100KHz
-		} else if(freq <= 200000) {
-			twi_dcount = 5; //about 200KHz
-		} else if(freq <= 300000) {
-			twi_dcount = 2; //about 300KHz
-		} else {
-			twi_dcount = 0; //about 400KHz
-		}
-	} else { // Assume eCF_160MHz
-		if(freq <= 100000) {
-			twi_dcount = 28; //about 100KHz
-		} else if(freq <= 200000) {
-			twi_dcount = 12; //about 200KHz
-		} else if(freq <= 300000) {
-			twi_dcount = 5; //about 300KHz
-		} else if(freq <= 400000) {
-			twi_dcount = 3; //about 400KHz
-		} else if(freq <= 500000) {
-			twi_dcount = 1; //about 500KHz
-		} else {
-			twi_dcount = 0; //about 600KHz
-		}
-	}
+	twi_setClock(freq);
 }
 
 void TwoWire::setClockStretchLimit(uint32_t limit)
 {
-	twi_clockStretchLimit = limit * TWI_CLOCK_STRETCH_MULTIPLIER;
+	twi_setClockStretchLimit(limit);
 }
 
 uint8_t TwoWire::requestFrom(uint8_t address, uint8_t size, bool sendStop)
@@ -227,6 +183,87 @@ void TwoWire::flush()
 	rxBufferLength = 0;
 	txBufferIndex = 0;
 	txBufferLength = 0;
+}
+
+#if !defined(WIRE_USE_HARDWARE) || !WIRE_USE_HARDWARE
+
+bool TwoWire::twi_begin()
+{
+	pinMode(twi_sda, INPUT_PULLUP);
+	pinMode(twi_scl, INPUT_PULLUP);
+	return true;
+}
+
+void TwoWire::twi_end()
+{
+	pinMode(twi_sda, INPUT);
+	pinMode(twi_scl, INPUT);
+}
+
+void TwoWire::twi_setClock(uint32_t freq)
+{
+	auto sys = System.getCpuFrequency();
+	if(sys == eCF_80MHz) {
+		if(freq <= 100000) {
+			twi_dcount = 16; //about 100KHz
+		} else if(freq <= 200000) {
+			twi_dcount = 5; //about 200KHz
+		} else if(freq <= 300000) {
+			twi_dcount = 2; //about 300KHz
+		} else {
+			twi_dcount = 0; //about 400KHz
+		}
+	} else { // Assume eCF_160MHz
+		if(freq <= 100000) {
+			twi_dcount = 28; //about 100KHz
+		} else if(freq <= 200000) {
+			twi_dcount = 12; //about 200KHz
+		} else if(freq <= 300000) {
+			twi_dcount = 5; //about 300KHz
+		} else if(freq <= 400000) {
+			twi_dcount = 3; //about 400KHz
+		} else if(freq <= 500000) {
+			twi_dcount = 1; //about 500KHz
+		} else {
+			twi_dcount = 0; //about 600KHz
+		}
+	}
+}
+
+void TwoWire::twi_setClockStretchLimit(uint32_t limit)
+{
+	twi_clockStretchLimit = limit * TWI_CLOCK_STRETCH_MULTIPLIER;
+}
+
+TwoWire::Status TwoWire::twi_status()
+{
+	if(SCL_READ() == 0) {
+		// SCL held low by another device, no procedure available to recover
+		return I2C_SCL_HELD_LOW;
+	}
+
+	int clockCount = 20;
+
+	// if SDA low, read the bits slaves have to sent to a max
+	while(SDA_READ() == 0 && clockCount-- > 0) {
+		twi_read_bit();
+		if(SCL_READ() == 0) {
+			// SCL held low beyond slave clock stretch time
+			return I2C_SCL_HELD_LOW_AFTER_READ;
+		}
+	}
+
+	if(SDA_READ() == 0) {
+		// SDA line held low by slave/another_master after n bits
+		return I2C_SDA_HELD_LOW;
+	}
+
+	if(!twi_write_start()) {
+		// Line busy. SDA again held low by another device. 2nd master?
+		return I2C_SDA_HELD_LOW_AFTER_INIT;
+	}
+
+	return I2C_OK;
 }
 
 void TwoWire::twi_delay(uint8_t v)
@@ -374,6 +411,8 @@ TwoWire::Error TwoWire::twi_readFrom(uint8_t address, uint8_t* buf, size_t len, 
 	}
 	return I2C_ERR_SUCCESS;
 }
+
+#endif // !WIRE_USE_HARDWARE
 
 #if !defined(NO_GLOBAL_INSTANCES) && !defined(NO_GLOBAL_TWOWIRE)
 TwoWire Wire;
